@@ -38,6 +38,7 @@ public partial class NinjaPricer
         _hiddenLoot = new HiddenLoot(this, Path.Join(folder, "log", "hidden_loot.csv"));
         _downloader.Updated = _trends.Record;
         GameController.PluginBridge.SaveMethod("NinjaPrice.GetTrendText", (BaseItemType type) => TrendText(new CustomItem(type)));
+        GameController.PluginBridge.SaveMethod("NinjaPrice.GetSellNow", (string name, int count) => SellNowText(name, count));
         GameController.PluginBridge.SaveMethod("NinjaPrice.GetLeagueDay", () => _trends.Day ?? 0);
     }
 
@@ -107,6 +108,25 @@ public partial class NinjaPricer
         if (CollectedData == null) return "";
         GetValue(item);
         return Describe(TrendOf(item));
+    }
+
+    private Dictionary<string, BaseItemType> _basesByName;
+
+    /// <summary>
+    /// For ExchangeHelper: "value|share lost|why" when this many of an item would get a green box, or an empty string.
+    /// The value is for all of them, in Exalted Orbs.
+    /// </summary>
+    private string SellNowText(string name, int count)
+    {
+        if (CollectedData == null || count <= 0) return "";
+        _basesByName ??= GameController.Files.BaseItemTypes.Contents.Values.Where(b => !string.IsNullOrEmpty(b.BaseName)).GroupBy(b => b.BaseName).ToDictionary(g => g.Key, g => g.First());
+        if (!_basesByName.TryGetValue(name, out var type)) return "";
+        var item = new CustomItem(type);
+        GetValue(item);
+        double value = item.PriceData.MinChaosValue * count;
+        var trend = TrendOf(item);
+        return item.ItemType != ItemTypes.None && value >= Settings.SellNowSettings.MinStackValue && trend.Verdict == TrendVerdict.SellNow
+            ? FormattableString.Invariant($"{value}|{1 - trend.Kept}|{Describe(trend).Split('|')[1]}") : "";
     }
 
     private string Describe(Trend trend) => trend.Verdict switch
