@@ -39,6 +39,7 @@ public partial class NinjaPricer
         _downloader.Updated = _trends.Record;
         GameController.PluginBridge.SaveMethod("NinjaPrice.GetTrendText", (BaseItemType type) => TrendText(new CustomItem(type)));
         GameController.PluginBridge.SaveMethod("NinjaPrice.GetSellNow", (string name, int count) => SellNowText(name, count));
+        GameController.PluginBridge.SaveMethod("NinjaPrice.GetShareKept", (string name) => ShareKept(name));
         GameController.PluginBridge.SaveMethod("NinjaPrice.GetLeagueDay", () => _trends.Day ?? 0);
     }
 
@@ -118,15 +119,32 @@ public partial class NinjaPricer
     /// </summary>
     private string SellNowText(string name, int count)
     {
-        if (CollectedData == null || count <= 0) return "";
-        _basesByName ??= GameController.Files.BaseItemTypes.Contents.Values.Where(b => !string.IsNullOrEmpty(b.BaseName)).GroupBy(b => b.BaseName).ToDictionary(g => g.Key, g => g.First());
-        if (!_basesByName.TryGetValue(name, out var type)) return "";
-        var item = new CustomItem(type);
-        GetValue(item);
+        if (CollectedData == null || count <= 0 || ItemNamed(name) is not { } item) return "";
         double value = item.PriceData.MinChaosValue * count;
         var trend = TrendOf(item);
         return item.ItemType != ItemTypes.None && value >= Settings.SellNowSettings.MinStackValue && trend.Verdict == TrendVerdict.SellNow
             ? FormattableString.Invariant($"{value}|{1 - trend.Kept}|{Describe(trend).Split('|')[1]}") : "";
+    }
+
+    /// <summary>
+    /// For ExchangeHelper: the share of its price, in Divine Orbs, that an item kept over the days ahead in past leagues.
+    /// 0.6 means it fell 40%. 0 when too few leagues have data, or it's still downloading, so ask again later.
+    /// </summary>
+    private double ShareKept(string name)
+    {
+        if (name == DivineOrb) return 1;
+        if (CollectedData == null || ItemNamed(name) is not { } item) return 0;
+        var trend = TrendOf(item);
+        return trend.Leagues >= _tuning.MinLeagues ? trend.Kept : 0;
+    }
+
+    private CustomItem ItemNamed(string name)
+    {
+        _basesByName ??= GameController.Files.BaseItemTypes.Contents.Values.Where(b => !string.IsNullOrEmpty(b.BaseName)).GroupBy(b => b.BaseName).ToDictionary(g => g.Key, g => g.First());
+        if (!_basesByName.TryGetValue(name, out var type)) return null;
+        var item = new CustomItem(type);
+        GetValue(item);
+        return item;
     }
 
     private string Describe(Trend trend) => trend.Verdict switch
