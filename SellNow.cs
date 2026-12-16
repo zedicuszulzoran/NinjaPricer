@@ -4,6 +4,9 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using ExileCore2.PoEMemory;
+using ExileCore2.PoEMemory.Components;
+using ExileCore2.PoEMemory.Elements.InventoryElements;
 using ExileCore2.PoEMemory.Models;
 using Newtonsoft.Json;
 using NinjaPricer.Enums;
@@ -39,6 +42,7 @@ public partial class NinjaPricer
         _downloader.Updated = _trends.Record;
         GameController.PluginBridge.SaveMethod("NinjaPrice.GetTrendText", (BaseItemType type) => TrendText(new CustomItem(type)));
         GameController.PluginBridge.SaveMethod("NinjaPrice.GetSellNow", (string name, int count) => SellNowText(name, count));
+        GameController.PluginBridge.SaveMethod("NinjaPrice.GetStashSquares", StashSquares);
         GameController.PluginBridge.SaveMethod("NinjaPrice.GetShareKept", (string name) => ShareKept(name));
         GameController.PluginBridge.SaveMethod("NinjaPrice.GetLeagueDay", () => _trends.Day ?? 0);
     }
@@ -184,11 +188,34 @@ public partial class NinjaPricer
             ? item.CurrencyInfo.StackSize * own.Line.PrimaryValue * CollectedData.Currency.PrimaryToExaltedRate
             : item.PriceData.MinChaosValue;
 
+    // The one place that decides what's green, so what's drawn and what ExchangeHelper sells are always the same
+    private IEnumerable<CustomItem> Green(IEnumerable<CustomItem> items) =>
+        items.Where(i => i.ItemType != ItemTypes.None && SellValue(i) >= Settings.SellNowSettings.MinStackValue && TrendOf(i).Verdict == TrendVerdict.SellNow);
+
+    /// <summary>
+    /// For ExchangeHelper: the green squares in the stash tab that's open. The value is for the whole stack, in Exalted Orbs.
+    /// Counts are read fresh, because the prices are only worked out again every so often. Uniques can't go on the exchange.
+    /// </summary>
+    private List<(Element Square, string Name, int Count, double Value, double Lost, string Why)> StashSquares()
+    {
+        var squares = new List<(Element, string, int, double, double, string)>();
+        if (CollectedData == null || !Settings.SellNowSettings.Show || StashPanel is not { IsVisible: true }) return squares;
+        foreach (var item in Green(ItemsToDrawList))
+        {
+            if (TrendCategory(item.ItemType)?.StartsWith("Unique", StringComparison.Ordinal) == true) continue;
+            if (item.Element is not NormalInventoryItem { IsVisible: true, Item: { } now } || now.Path != item.Path) continue;
+            int count = now.TryGetComponent<Stack>(out var stack) ? stack.Size : 1;
+            if (count <= 0) continue;
+            var trend = TrendOf(item);
+            squares.Add((item.Element, item.BaseName, count, SellValue(item) / Math.Max(1, item.CurrencyInfo.StackSize) * count, 1 - trend.Kept, Describe(trend).Split('|')[1]));
+        }
+        return squares;
+    }
+
     private void DrawSellNowBoxes(IEnumerable<CustomItem> items)
     {
-        foreach (var item in items.Where(i => i.ItemType != ItemTypes.None && SellValue(i) >= Settings.SellNowSettings.MinStackValue))
+        foreach (var item in Green(items))
         {
-            if (TrendOf(item).Verdict != TrendVerdict.SellNow) continue;
             var box = item.Element.GetClientRect();
             if (HoveredItemTooltipRect?.Intersects(box) ?? false) continue;
             Graphics.DrawFrame(box, Settings.SellNowSettings.BoxColor, Settings.SellNowSettings.BoxThickness.Value);
