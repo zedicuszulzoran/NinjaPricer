@@ -178,9 +178,15 @@ public partial class NinjaPricer
         if (InventoryPanel.IsVisible) DrawSellNowBoxes(InventoryItemsToDrawList);
     }
 
+    // What the exchange pays. Shards are normally valued as a part of the full orb, but they sell for less than that on their own
+    private double SellValue(CustomItem item) =>
+        item.CurrencyInfo.IsShard && CollectedData?.Currency?.LinesByName.GetValueOrDefault(item.BaseName) is { } own
+            ? item.CurrencyInfo.StackSize * own.Line.PrimaryValue * CollectedData.Currency.PrimaryToExaltedRate
+            : item.PriceData.MinChaosValue;
+
     private void DrawSellNowBoxes(IEnumerable<CustomItem> items)
     {
-        foreach (var item in items.Where(i => i.ItemType != ItemTypes.None && i.PriceData.MinChaosValue >= Settings.SellNowSettings.MinStackValue))
+        foreach (var item in items.Where(i => i.ItemType != ItemTypes.None && SellValue(i) >= Settings.SellNowSettings.MinStackValue))
         {
             if (TrendOf(item).Verdict != TrendVerdict.SellNow) continue;
             var box = item.Element.GetClientRect();
