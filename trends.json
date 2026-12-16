@@ -1,0 +1,9 @@
+{
+  "HorizonDays": 7,
+  "SellAtOrBelow": 0.7,
+  "SellNoLeagueAbove": 0.9,
+  "HoldAtOrAbove": 1.25,
+  "MinLeagues": 2,
+  "PastLeagues": [ "Rise of the Abyssal", "Fate of the Vaal", "Runes of Aldur", "Forbidden Rites" ],
+  "LeagueStarts": { "Rise of the Abyssal": "2025-08-29" }
+}

@@ -28,7 +28,70 @@ public class NinjaPricerSettings : ISettings
     public VisualPriceSettings VisualPriceSettings { get; set; } = new();
     public SoundNotificationSettings SoundNotificationSettings { get; set; } = new();
     public ValuationDisablingSettings ValuationDisablingSettings { get; set; } = new();
+    public SellNowSettings SellNowSettings { get; set; } = new();
+    public HiddenLootSettings HiddenLootSettings { get; set; } = new();
+    public TextSizeSettings TextSizeSettings { get; set; } = new();
     public ToggleNode Enable { get; set; } = new(true);
+}
+
+[Submenu(CollapsedByDefault = true)]
+public class SellNowSettings
+{
+    [Menu(null, "Box items in your stash and inventory that fell in price soon after this point in past leagues")]
+    public ToggleNode Show { get; set; } = new(true);
+
+    [Menu(null, "Add what past leagues say the price will do next to the hover tooltip")]
+    public ToggleNode ShowProjection { get; set; } = new(true);
+
+    [Menu(null, "How many days ahead to look, for the tooltip and the boxes")]
+    public RangeNode<int> DaysAhead { get; set; } = new(7, 1, 21);
+
+    [Menu(null, "Say sell when past leagues kept no more than this percentage of the price")]
+    public RangeNode<int> SellBelow { get; set; } = new(70, 10, 95);
+
+    [Menu(null, "Say hold when every past league reached at least this percentage of the price")]
+    public RangeNode<int> HoldAbove { get; set; } = new(125, 105, 300);
+
+    [Menu(null, "How many past leagues must have data before it says sell or hold")]
+    public RangeNode<int> PastLeaguesNeeded { get; set; } = new(2, 1, 4);
+
+    [Menu(null, "Ignore stacks worth less than this, in Exalted Orbs")]
+    public RangeNode<float> MinStackValue { get; set; } = new(5, 0, 1000);
+
+    public ColorNode BoxColor { get; set; } = new(Color.FromArgb(0, 255, 70));
+    public RangeNode<int> BoxThickness { get; set; } = new(3, 1, 10);
+}
+
+/// <summary>Text sizes in pixels, one per part. Prices on ground items have their own scale in the ground item settings.</summary>
+[Submenu(CollapsedByDefault = true)]
+public class TextSizeSettings
+{
+    internal const float Default = 22, Min = 10, Max = 60;
+
+    public RangeNode<float> StashItemPrices { get; set; } = new(Default, Min, Max);
+    public RangeNode<float> RitualAndShopPrices { get; set; } = new(Default, Min, Max);
+    public RangeNode<float> CurrencyExchangePrices { get; set; } = new(Default, Min, Max);
+    public RangeNode<float> HoverTooltip { get; set; } = new(Default, Min, Max);
+    public RangeNode<float> StashTotal { get; set; } = new(Default, Min, Max);
+    public RangeNode<float> InventoryTotal { get; set; } = new(Default, Min, Max);
+    public RangeNode<float> TradeWindowTotals { get; set; } = new(Default, Min, Max);
+    public RangeNode<float> HiddenLootWarning { get; set; } = new(Default, Min, Max);
+}
+
+[Submenu(CollapsedByDefault = true)]
+public class HiddenLootSettings
+{
+    [Menu(null, "Warn when a valuable drop on screen has no label, so your loot filter is hiding it")]
+    public ToggleNode Enabled { get; set; } = new(true);
+
+    [Menu(null, "Only warn about drops worth at least this many Exalted Orbs")]
+    public RangeNode<float> MinValue { get; set; } = new(10, 0, 10000);
+
+    [Menu(null, "How long the label must be missing first")]
+    public RangeNode<float> WaitSeconds { get; set; } = new(1.5f, 0.5f, 10);
+
+    public ToggleNode PlaySound { get; set; } = new(true);
+    public ColorNode TextColor { get; set; } = new(Color.FromArgb(255, 80, 80));
 }
 
 [Submenu(CollapsedByDefault = true)]

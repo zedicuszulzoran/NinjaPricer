@@ -12,6 +12,7 @@ public partial class NinjaPricer
         public double ChangeInLast7Days { get; set; }
         public ItemTypes ItemType { get; set; }
         public string DetailsId { get; set; }
+        public string UniqueHistoryId { get; set; } // poe.ninja's number for a unique. Null when it could be one of several
 
         public override string ToString()
         {

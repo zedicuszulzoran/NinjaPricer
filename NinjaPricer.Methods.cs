@@ -200,6 +200,7 @@ public partial class NinjaPricer
             ItemTypes.Expedition => root.Expedition,
             ItemTypes.Abyss => root.Abyss,
             ItemTypes.Verisium => root.Verisium,
+            ItemTypes.Forgemarks => root.Forgemarks,
             _ => null,
         };
     }
@@ -282,6 +283,7 @@ public partial class NinjaPricer
                             item.PriceData.MinChaosValue = matches[0].PrimaryValue * stashData.PrimaryToExaltedRate;
                             item.PriceData.ChangeInLast7Days = matches[0].Sparkline?.TotalChange ?? 0;
                             item.PriceData.DetailsId = matches[0].DetailsId;
+                            item.PriceData.UniqueHistoryId = LeagueTrends.UniqueId(matches[0].Id);
                         }
                         else if (matches.Count > 1)
                         {

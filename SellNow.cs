@@ -1,0 +1,153 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using ExileCore2.PoEMemory.Models;
+using Newtonsoft.Json;
+using NinjaPricer.Enums;
+
+namespace NinjaPricer;
+
+/// <summary>Green boxes around things whose price fell soon after this point in past leagues.</summary>
+public partial class NinjaPricer
+{
+    private const string TuningFile = "trends.json";
+    private const string ExaltedOrb = "Exalted Orb", ExaltedOrbId = "exalted-orb", DivineOrb = "Divine Orb";
+
+    private LeagueTrends _trends;
+    private TrendTuning _tuning;
+    private HiddenLoot _hiddenLoot;
+
+    private void InitialiseTrends()
+    {
+        using var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream(TuningFile)
+            ?? throw new FileNotFoundException(TuningFile + " is not built into the plugin"));
+        var tuning = JsonConvert.DeserializeObject<TrendTuning>(reader.ReadToEnd());
+        var folder = Path.Join(ConfigDirectory, "trends");
+        _tuning = tuning;
+        ReadTuning();
+        _trends = new LeagueTrends(folder, tuning, LogMessage);
+        var s = Settings.SellNowSettings;
+        void Changed(object sender, int value) { ReadTuning(); _trends?.Rethink(); }
+        s.DaysAhead.OnValueChanged += Changed;
+        s.SellBelow.OnValueChanged += Changed;
+        s.HoldAbove.OnValueChanged += Changed;
+        s.PastLeaguesNeeded.OnValueChanged += Changed;
+        _hiddenLoot = new HiddenLoot(this, Path.Join(folder, "log", "hidden_loot.csv"));
+        _downloader.Updated = _trends.Record;
+        GameController.PluginBridge.SaveMethod("NinjaPrice.GetTrendText", (BaseItemType type) => TrendText(new CustomItem(type)));
+        GameController.PluginBridge.SaveMethod("NinjaPrice.GetLeagueDay", () => _trends.Day ?? 0);
+    }
+
+    private void ReadTuning()
+    {
+        var s = Settings.SellNowSettings;
+        _tuning.HorizonDays = s.DaysAhead.Value;
+        _tuning.SellAtOrBelow = s.SellBelow.Value / 100d;
+        _tuning.HoldAtOrAbove = s.HoldAbove.Value / 100d;
+        _tuning.MinLeagues = s.PastLeaguesNeeded.Value;
+    }
+
+    // Plugins are unloaded and loaded again while the HUD runs, so the background downloads must stop with them
+    public override void OnUnload()
+    {
+        _trends?.Dispose();
+        base.OnUnload();
+    }
+
+    public override void Dispose()
+    {
+        _trends?.Dispose();
+        base.Dispose();
+    }
+
+    private static string TrendCategory(ItemTypes type) => type switch
+    {
+        ItemTypes.Currency => "Currency",
+        ItemTypes.Essence => "Essences",
+        ItemTypes.Fragment => "Fragments",
+        ItemTypes.SkillGem => "LineageSupportGems",
+        ItemTypes.UncutGem => "UncutGems",
+        ItemTypes.Omen => "Ritual",
+        ItemTypes.Catalyst => "Breach",
+        ItemTypes.Delirium => "Delirium",
+        ItemTypes.Rune => "Runes",
+        ItemTypes.Ultimatum => "SoulCores",
+        ItemTypes.Idol => "Idols",
+        ItemTypes.Expedition => "Expedition",
+        ItemTypes.Abyss => "Abyss",
+        ItemTypes.Verisium => "Verisium",
+        ItemTypes.UniqueWeapon => "UniqueWeapons",
+        ItemTypes.UniqueArmour => "UniqueArmours",
+        ItemTypes.UniqueAccessory => "UniqueAccessories",
+        ItemTypes.UniqueFlask => "UniqueFlasks",
+        ItemTypes.UniqueJewel => "UniqueJewels",
+        ItemTypes.UniqueCharm => "UniqueCharms",
+        ItemTypes.Relic => "UniqueSanctumRelics",
+        ItemTypes.UniqueTablet => "UniqueTablets",
+        _ => null, // ordinary tablets: poe.ninja has no matching history
+    };
+
+    private Trend TrendOf(CustomItem item)
+    {
+        if (_trends == null || item.BaseName == DivineOrb) return Trend.None; // prices are measured in Divines, so they can't fall
+        var category = TrendCategory(item.ItemType);
+        bool unique = category?.StartsWith("Unique", StringComparison.Ordinal) == true;
+        var id = unique ? item.PriceData.UniqueHistoryId : item.BaseName == ExaltedOrb ? ExaltedOrbId : item.PriceData.DetailsId;
+        var trend = _trends.Get(category, id);
+        if (DivinePrice > 0) _trends.RecordCall(id, trend, item.PriceData.MinChaosValue / item.CurrencyInfo.StackSize / DivinePrice);
+        return trend;
+    }
+
+    /// <summary>"SELL|..." or "HOLD|..." with the reason, or an empty string when past leagues don't agree.</summary>
+    private string TrendText(CustomItem item)
+    {
+        if (CollectedData == null) return "";
+        GetValue(item);
+        return Describe(TrendOf(item));
+    }
+
+    private string Describe(Trend trend) => trend.Verdict switch
+    {
+        TrendVerdict.SellNow => $"SELL|Fell about {1 - trend.Kept:P0} over {Ahead} in {trend.Agreeing} of {trend.Leagues} past leagues",
+        TrendVerdict.Hold => $"HOLD|Rose about {trend.Kept - 1:P0} over {Ahead} in {trend.Agreeing} of {trend.Leagues} past leagues",
+        _ => "",
+    };
+
+    private string Ahead => _tuning.HorizonDays == 7 ? "the next week" : $"the next {_tuning.HorizonDays} days";
+
+    // For the price tooltip: what past leagues say this will be worth later
+    private string ProjectionText()
+    {
+        if (!Settings.SellNowSettings.ShowProjection || TrendCategory(HoveredItem.ItemType) == null || HoveredItem.BaseName == DivineOrb) return null;
+        return TrendRules.Forecast(TrendOf(HoveredItem), _tuning.HorizonDays, DivinePrice > 0 ? HoveredItem.PriceData.MinChaosValue / DivinePrice : 0);
+    }
+
+    // For the price tooltip
+    private string HoveredTrendText()
+    {
+        if (!Settings.SellNowSettings.Show) return null;
+        var parts = Describe(TrendOf(HoveredItem)).Split('|');
+        return parts.Length < 2 ? null : $"\n{(parts[0] == "SELL" ? "SELL NOW" : "HOLD")}: {parts[1]}";
+    }
+
+    private void DrawSellNowBoxes()
+    {
+        if (!Settings.SellNowSettings.Show) return;
+        if (StashPanel.IsVisible) DrawSellNowBoxes(ItemsToDrawList);
+        if (InventoryPanel.IsVisible) DrawSellNowBoxes(InventoryItemsToDrawList);
+    }
+
+    private void DrawSellNowBoxes(IEnumerable<CustomItem> items)
+    {
+        foreach (var item in items.Where(i => i.ItemType != ItemTypes.None && i.PriceData.MinChaosValue >= Settings.SellNowSettings.MinStackValue))
+        {
+            if (TrendOf(item).Verdict != TrendVerdict.SellNow) continue;
+            var box = item.Element.GetClientRect();
+            if (HoveredItemTooltipRect?.Intersects(box) ?? false) continue;
+            Graphics.DrawFrame(box, Settings.SellNowSettings.BoxColor, Settings.SellNowSettings.BoxThickness.Value);
+        }
+    }
+}

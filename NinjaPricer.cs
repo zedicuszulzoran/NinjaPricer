@@ -35,6 +35,8 @@ public partial class NinjaPricer : BaseSettingsPlugin<NinjaPricerSettings>
         Directory.CreateDirectory(NinjaDirectory);
 
         UpdateLeagueList();
+        InitialiseTrends();
+        _trends.Start(Settings.DataSourceSettings.League.Value);
         _downloader.StartDataReload(Settings.DataSourceSettings.League.Value, false);
 
         Settings.DataSourceSettings.ReloadPrices.OnPressed += () => _downloader.StartDataReload(Settings.DataSourceSettings.League.Value, true);
@@ -103,8 +105,10 @@ public partial class NinjaPricer : BaseSettingsPlugin<NinjaPricerSettings>
     {
         _inspectedItem = null;
         _soundPlayedTracker.Clear();
+        _hiddenLoot.Clear();
         UniqueArtMapping = GetUniqueArtMapping();
         SyncCurrentLeague();
+        _trends.Start(Settings.DataSourceSettings.League.Value);
     }
 
     private void SyncCurrentLeague()

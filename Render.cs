@@ -225,6 +225,8 @@ public partial class NinjaPricer
     public void DrawGraphics()
     {
         ProcessItemsOnGround();
+        _hiddenLoot.Draw();
+        DrawSellNowBoxes();
         ProcessTradeWindow();
         ProcessHoveredItem();
         VisibleInventoryValue();
@@ -261,6 +263,7 @@ public partial class NinjaPricer
     {
         if (GameController.IngameState.IngameUi.CurrencyExchangePanel?.CurrencyPicker is { IsValid: true, IsVisible: true } picker)
         {
+            using var size = UseTextSize(Settings.TextSizeSettings.CurrencyExchangePrices);
             var pickerRect = picker.OptionContainer.GetClientRectCache;
             var anyIntersect = false;
             Element tooltip = null;
@@ -326,6 +329,7 @@ public partial class NinjaPricer
 
     private void DrawItemPriceInline(CustomItem customItem)
     {
+        using var size = UseTextSize(Settings.TextSizeSettings.RitualAndShopPrices);
         var text = ConvertToVisual(customItem.PriceData.MinChaosValue).FormatNumber(Settings.VisualPriceSettings.SignificantDigits.Value);
         var textSize = Graphics.MeasureText(text);
         var topRight = customItem.Element.GetClientRectCache.TopRight;
@@ -373,6 +377,7 @@ public partial class NinjaPricer
         {
             AddText(changeText);
         }
+        if (ProjectionText() is { } projection) AddText("\n" + projection);
 
         var priceInExalt = HoveredItem.PriceData.MinChaosValue;
         var priceInDivines = priceInExalt / DivinePrice;
@@ -396,6 +401,7 @@ public partial class NinjaPricer
             case ItemTypes.Omen:
             case ItemTypes.Abyss:
             case ItemTypes.Verisium:
+            case ItemTypes.Forgemarks:
             case ItemTypes.Idol:
                 if (priceInDivines >= 0.1)
                 {
@@ -462,6 +468,12 @@ public partial class NinjaPricer
                 break;
         }
 
+        if (HoveredTrendText() is { } trendText)
+        {
+            AddSection();
+            AddText(trendText);
+        }
+
         if (Settings.DebugSettings.EnableDebugLogging)
         {
             AddSection();
@@ -500,7 +512,9 @@ public partial class NinjaPricer
                 ImGui.PushStyleColor(ImGuiCol.Text, hoverTextColor.Value.ToImgui());
             }
 
+            ImGui.PushFont(null, Settings.TextSizeSettings.HoverTooltip);
             ImGui.TextUnformatted(tooltipText);
+            ImGui.PopFont();
             if (hoverTextColor != null)
             {
                 ImGui.PopStyleColor();
@@ -522,6 +536,7 @@ public partial class NinjaPricer
                     .Take(Settings.StashValueSettings.TopValuedItemCount.Value)
                     .ToList();
 
+                using var size = UseTextSize(Settings.TextSizeSettings.StashTotal);
                 DrawWorthWidget(exaltValue, pos, Settings.VisualPriceSettings.SignificantDigits.Value, Settings.VisualPriceSettings.FontColor, Settings.StashValueSettings.EnableBackground,
                     topValueItems);
             }
@@ -587,6 +602,7 @@ public partial class NinjaPricer
             if (!Settings.InventoryValueSettings.Show.Value || !inventory.IsVisible) return;
             {
                 var pos = new Vector2(Settings.InventoryValueSettings.PositionX.Value, Settings.InventoryValueSettings.PositionY.Value);
+                using var size = UseTextSize(Settings.TextSizeSettings.InventoryTotal);
                 DrawWorthWidget(InventoryTabValue, pos, Settings.VisualPriceSettings.SignificantDigits.Value, Settings.VisualPriceSettings.FontColor, false, []);
             }
         }
@@ -636,7 +652,9 @@ public partial class NinjaPricer
         layout ??= new StashPriceOverlayLayout();
 
         var box = item.Element.GetClientRect();
-        var h = Math.Abs(Settings.PriceOverlaySettings.BoxHeight.Value);
+        using var size = UseTextSize(Settings.TextSizeSettings.StashItemPrices);
+        var textHeight = Graphics.MeasureText("0").Y;
+        var h = Math.Max(Math.Abs(Settings.PriceOverlaySettings.BoxHeight.Value), textHeight);
 
         const float gap = 2f;
         var barTopY = (layout.Vertical, layout.Edge) switch
@@ -654,7 +672,7 @@ public partial class NinjaPricer
         if (containerBox != null && !contains || (HoveredItemTooltipRect?.Intersects(drawBox) ?? false)) return;
         var overlayColors = GetOverlayColors(item.PriceData.MinChaosValue);
         Graphics.DrawBox(drawBox, backgroundColor ?? overlayColors.BackgroundColor);
-        var textPosition = new Vector2(drawBox.Center.X, drawBox.Center.Y - ImGui.GetTextLineHeight() / 2);
+        var textPosition = new Vector2(drawBox.Center.X, drawBox.Center.Y - textHeight / 2);
 
         if (Settings.PriceOverlaySettings.ShowUnitValue)
         {
@@ -690,13 +708,15 @@ public partial class NinjaPricer
         var theirFormatterItems = GetValue(FormatItems(theirItems));
         var yourTradeWindowValue = yourFormattedItems.Sum(x => x.PriceData.MinChaosValue);
         var theirTradeWindowValue = theirFormatterItems.Sum(x => x.PriceData.MinChaosValue);
-        var textPosition = new Vector2(element.GetClientRectCache.Right, element.GetClientRectCache.Center.Y - ImGui.GetTextLineHeight() * 3) 
+        using var size = UseTextSize(Settings.TextSizeSettings.TradeWindowTotals);
+        var lineHeight = Graphics.MeasureText("X").Y;
+        var textPosition = new Vector2(element.GetClientRectCache.Right, element.GetClientRectCache.Center.Y - lineHeight * 4) 
                          + new Vector2(Settings.TradeWindowSettings.OffsetX, Settings.TradeWindowSettings.OffsetY);
         DrawWorthWidget("Theirs\n", true, theirTradeWindowValue, textPosition, 2, Settings.VisualPriceSettings.FontColor, true, []);
-        textPosition.Y += ImGui.GetTextLineHeight() * 3;
+        textPosition.Y += lineHeight * 4;
         var diff = theirTradeWindowValue - yourTradeWindowValue;
         DrawWorthWidget("Profit/Loss\n", true, diff, textPosition, 2, diff switch { > 0 => Color.Green, 0 => Settings.VisualPriceSettings.FontColor, < 0 => Color.Red, double.NaN => Color.Purple }, true, []);
-        textPosition.Y += ImGui.GetTextLineHeight() * 3;
+        textPosition.Y += lineHeight * 4;
         DrawWorthWidget("Yours\n", true, yourTradeWindowValue, textPosition, 2, Settings.VisualPriceSettings.FontColor, true, []);
     }
 
@@ -886,6 +906,24 @@ public partial class NinjaPricer
             }
                 
         }
+    }
+
+    /// <summary>Text drawn while this is in use is the given number of pixels high.</summary>
+    internal IDisposable UseTextSize(float pixels) => Graphics.SetTextScale(pixels / ImGui.GetStyle().FontSizeBase);
+
+    internal CustomItem PriceGroundItem(ExileCore2.PoEMemory.MemoryObjects.Entity item)
+    {
+        var priced = new CustomItem(item, null);
+        GetValue(priced);
+        return priced;
+    }
+
+    internal void PlayDefaultSound()
+    {
+        var file = Path.Join(ConfigDirectory, DefaultWav);
+        if (!File.Exists(file)) return;
+        if (!GameController.SoundController.HasSound(file)) GameController.SoundController.PreloadSound(file);
+        GameController.SoundController.PlaySound(file, Settings.SoundNotificationSettings.Volume);
     }
 
     private bool TryGetArtifactPrice(CustomItem item, out double amount, out string artifactName)
